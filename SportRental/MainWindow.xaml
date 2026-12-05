@@ -1,0 +1,134 @@
+﻿<Window x:Class="SportRental.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:SportRental.Views"
+        Title="Прокат спортивного инвентаря"
+        Height="640" Width="980" MinHeight="520" MinWidth="820"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{StaticResource DarkBrush}" Padding="16,12">
+            <StackPanel>
+                <TextBlock Text="Прокат спортивного инвентаря"
+                           Foreground="White" FontSize="20" FontWeight="Bold"/>
+                <TextBlock Text="Рабочее место администратора"
+                           Foreground="#BDC3C7" FontSize="12" Margin="0,2,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <TabControl Grid.Row="1" Margin="12" BorderThickness="0" Background="Transparent">
+
+            <!-- ===== ИНВЕНТАРЬ ===== -->
+            <TabItem Header="Инвентарь">
+                <Grid Margin="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <GroupBox Grid.Row="0" Header="Добавить / Изменить инвентарь">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="160"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Название:" Style="{StaticResource Label}"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" Margin="0,4,16,4"
+                                     Text="{Binding Inventory.NewName, UpdateSourceTrigger=PropertyChanged}"/>
+
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Цена, ₽/час:" Style="{StaticResource Label}" Margin="8,0,8,0"/>
+                            <TextBox Grid.Row="0" Grid.Column="3" Margin="0,4"
+                                     Text="{Binding Inventory.NewPriceText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                            <StackPanel Grid.Row="0" Grid.Column="4" Orientation="Horizontal" Margin="16,4,0,4">
+                                <Button Content="Добавить" Margin="0,0,8,0" Command="{Binding Inventory.AddItemCommand}"/>
+                                <Button Content="Изменить" Margin="0,0,8,0" Command="{Binding Inventory.EditItemCommand}" Background="#F59E0B"/>
+                                <Button Content="Удалить" Command="{Binding Inventory.DeleteItemCommand}" Background="#EF4444"/>
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5"
+                                       Margin="0,8,0,0" Text="{Binding Inventory.Message}"
+                                       Foreground="DarkRed" TextWrapping="Wrap"/>
+                        </Grid>
+                    </GroupBox>
+
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Inventory.Items}"
+                              SelectedItem="{Binding Inventory.SelectedItem, Mode=TwoWay}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Название" Binding="{Binding Name}" Width="*"/>
+                            <DataGridTextColumn Header="Цена, ₽/час" Binding="{Binding PricePerHour, StringFormat=N2}" Width="140"/>
+                            <DataGridTextColumn Header="Статус" Binding="{Binding StatusText}" Width="130"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
+            <!-- ===== КЛИЕНТЫ ===== -->
+            <TabItem Header="Клиенты">
+                <Grid Margin="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <GroupBox Grid.Row="0" Header="Добавить клиента">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="220"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="ФИО:" Style="{StaticResource Label}"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" Margin="0,4,16,4"
+                                     Text="{Binding Clients.NewFullName, UpdateSourceTrigger=PropertyChanged}"/>
+
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Телефон:" Style="{StaticResource Label}" Margin="8,0,8,0"/>
+                            <TextBox Grid.Row="0" Grid.Column="3" Margin="0,4"
+                                     Text="{Binding Clients.NewPhone, UpdateSourceTrigger=PropertyChanged}"/>
+
+                            <Button Grid.Row="0" Grid.Column="4" Content="Добавить"
+                                    Margin="16,4,0,4"
+                                    Command="{Binding Clients.AddClientCommand}"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5"
+                                       Margin="0,8,0,0" Text="{Binding Clients.Message}"
+                                       Foreground="DarkRed" TextWrapping="Wrap"/>
+                        </Grid>
+                    </GroupBox>
+
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Clients.Items}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ФИО" Binding="{Binding FullName}" Width="*"/>
+                            <DataGridTextColumn Header="Телефон" Binding="{Binding Phone}" Width="200"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
+            <!-- ===== АРЕНДЫ ===== -->
+            <TabItem Header="Аренды">
+                <views:RentalsView DataContext="{Binding Rentals}"/>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>
