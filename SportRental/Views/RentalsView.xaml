@@ -67,7 +67,7 @@
 
                 <Button Grid.Row="2" Grid.Column="3" Content="Оформить аренду"
                         HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,8"
-                        Command="{Binding CreateRentalCommand}"/>
+                        Command="{Binding CreateRentalCommand}" Click="Button_Click"/>
 
                 <TextBlock Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="4"
                            Margin="0,8,0,0" Text="{Binding Message}"

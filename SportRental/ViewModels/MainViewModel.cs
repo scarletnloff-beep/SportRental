@@ -12,15 +12,15 @@ namespace SportRental.ViewModels
 
         public int CurrentTab
         {
-            get { return _currentTab; }
-            set { Set(ref _currentTab, value); }
+            get => _currentTab;
+            set => Set(ref _currentTab, value);
         }
 
-        public MainViewModel(DatabaseService service)
+        public MainViewModel(DatabaseService service, IDialogService dialog)
         {
-            Inventory = new InventoryViewModel(service);
-            Clients = new ClientsViewModel(service);
-            Rentals = new RentalsViewModel(service);
+            Inventory = new InventoryViewModel(service, dialog);
+            Clients = new ClientsViewModel(service, dialog);
+            Rentals = new RentalsViewModel(service, dialog);
         }
     }
 }

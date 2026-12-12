@@ -3,31 +3,29 @@ using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Globalization;
 using System.IO;
-using System.Linq;
-using SportRental.Models;
 
 namespace SportRental.Services
 {
+    // сервис для работы с базой данных sqlite (клиенты, инвентарь, аренды)
     public class DatabaseService
     {
         private readonly string _connectionString;
         private readonly string _dbPath;
 
+        // событие, которое сообщает вьюмоделям, что данные изменились и надо перезагрузить таблицы
         public event EventHandler Changed;
 
         public DatabaseService(string dbPath = null)
         {
-            // Если путь не передан, кладем базу рядом с exe-файлом
+            // если путь не передан, кладем базу рядом с exe-файлом
             _dbPath = dbPath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sportrental.db");
             _connectionString = $"Data Source={_dbPath};Version=3;Foreign Keys=True;";
-
             InitializeDatabase();
         }
 
-        // ==========================================================
-        // БАЗОВЫЕ МЕТОДЫ (Внутренние)
-        // ==========================================================
+        // БАЗА 
 
+        // открывает новое соединение с базой
         private SQLiteConnection OpenConnection()
         {
             var conn = new SQLiteConnection(_connectionString);
@@ -35,165 +33,204 @@ namespace SportRental.Services
             return conn;
         }
 
+        // создает таблицы при первом запуске и заполняет тестовыми данными, если база новая
         private void InitializeDatabase()
         {
             bool isNew = !File.Exists(_dbPath);
 
-            using (var conn = OpenConnection())
-            using (var cmd = conn.CreateCommand())
-            {
-                // Создаем таблицы, если их нет
-                cmd.CommandText = @"
-                    CREATE TABLE IF NOT EXISTS Clients (
-                        Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        FullName TEXT NOT NULL,
-                        Phone TEXT
-                    );
-                    CREATE TABLE IF NOT EXISTS InventoryItems (
-                        Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        Name TEXT NOT NULL,
-                        PricePerHour REAL NOT NULL,
-                        Status INTEGER NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS Rentals (
-                        Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        ClientId INTEGER NOT NULL,
-                        ItemId INTEGER NOT NULL,
-                        Start TEXT NOT NULL,
-                        [End] TEXT NOT NULL,
-                        Cost REAL NOT NULL,
-                        Status INTEGER NOT NULL,
-                        FOREIGN KEY(ClientId) REFERENCES Clients(Id),
-                        FOREIGN KEY(ItemId) REFERENCES InventoryItems(Id)
-                    );";
-                cmd.ExecuteNonQuery();
-            }
+            Exec(@"
+                CREATE TABLE IF NOT EXISTS Clients (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    FullName TEXT NOT NULL,
+                    Phone TEXT
+                );
+                CREATE TABLE IF NOT EXISTS InventoryItems (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Name TEXT NOT NULL,
+                    PricePerHour REAL NOT NULL,
+                    Status INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS Rentals (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ClientId INTEGER NOT NULL,
+                    ItemId INTEGER NOT NULL,
+                    Start TEXT NOT NULL,
+                    [End] TEXT NOT NULL,
+                    Cost REAL NOT NULL,
+                    Status INTEGER NOT NULL,
+                    FOREIGN KEY(ClientId) REFERENCES Clients(Id),
+                    FOREIGN KEY(ItemId) REFERENCES InventoryItems(Id)
+                );");
 
             if (isNew) SeedData();
         }
 
+        // закидывает тестовых клиентов и инвентарь при создании новой базы
         private void SeedData()
         {
-            // Заполнение тестовыми данными при первом запуске
             AddClient("Иванов Иван Иванович", "+7 999 111-22-33");
             AddClient("Петрова Анна Сергеевна", "+7 999 444-55-66");
             AddClient("Сидоров Петр Алексеевич", "+7 999 777-88-99");
-
             AddItem("Сноуборд", 300);
             AddItem("Горные лыжи", 500);
             AddItem("Ролики", 200);
             AddItem("Велосипед", 400);
         }
 
-        // ==========================================================
-        // ЧТЕНИЕ ДАННЫХ (Get)
-        // ==========================================================
+        //ХЕЛПЕРЫ 
 
-        public List<Client> GetClients()
+        // выполняет запрос без возврата данных (insert, update, delete)
+        private void Exec(string sql, params object[] args)
         {
-            var list = new List<Client>();
             using (var conn = OpenConnection())
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT Id, FullName, Phone FROM Clients ORDER BY Id";
-                using (var r = cmd.ExecuteReader())
-                    while (r.Read()) list.Add(MapClient(r));
+                cmd.CommandText = sql;
+                // параметры передаются парами: сначала имя (@n), потом значение
+                for (int i = 0; i < args.Length; i += 2)
+                    cmd.Parameters.AddWithValue(args[i].ToString(), args[i + 1]);
+                cmd.ExecuteNonQuery();
             }
-            return list;
         }
 
-        public List<InventoryItem> GetItems()
+        // выполняет select и превращает каждую строку в объект через лямбду map
+        private List<T> Query<T>(string sql, Func<SQLiteDataReader, T> map, params object[] args)
         {
-            var list = new List<InventoryItem>();
             using (var conn = OpenConnection())
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT Id, Name, PricePerHour, Status FROM InventoryItems ORDER BY Id";
-                using (var r = cmd.ExecuteReader())
-                    while (r.Read()) list.Add(MapItem(r));
-            }
-            return list;
-        }
+                cmd.CommandText = sql;
+                for (int i = 0; i < args.Length; i += 2)
+                    cmd.Parameters.AddWithValue(args[i].ToString(), args[i + 1]);
 
-        public List<InventoryItem> GetAvailableItems()
-        {
-            // Берем только те, у которых статус "Доступен"
-            return GetItems().Where(i => i.Status == ItemStatus.Available).ToList();
-        }
-
-        public List<Rental> GetRentals()
-        {
-            var list = new List<Rental>();
-            using (var conn = OpenConnection())
-            using (var cmd = conn.CreateCommand())
-            {
-                // JOIN-запрос связывает три таблицы в одну строку
-                cmd.CommandText = @"
-                    SELECT r.Id, r.Start, r.[End], r.Cost, r.Status,
-                           c.Id, c.FullName, c.Phone,
-                           i.Id, i.Name, i.PricePerHour, i.Status
-                    FROM Rentals r
-                    JOIN Clients c ON c.Id = r.ClientId
-                    JOIN InventoryItems i ON i.Id = r.ItemId
-                    ORDER BY r.Id DESC";
                 using (var r = cmd.ExecuteReader())
                 {
-                    while (r.Read())
-                    {
-                        list.Add(new Rental
-                        {
-                            Id = r.GetInt32(0),
-                            Start = DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-                            End = DateTime.Parse(r.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-                            Cost = (decimal)r.GetDouble(3),
-                            Status = (RentalStatus)r.GetInt32(4),
-                            Client = new Client { Id = r.GetInt32(5), FullName = r.GetString(6), Phone = r.IsDBNull(7) ? "" : r.GetString(7) },
-                            Item = new InventoryItem { Id = r.GetInt32(8), Name = r.GetString(9), PricePerHour = (decimal)r.GetDouble(10), Status = (ItemStatus)r.GetInt32(11) }
-                        });
-                    }
+                    var list = new List<T>();
+                    while (r.Read()) list.Add(map(r));
+                    return list;
                 }
             }
-            return list;
         }
 
-        // ==========================================================
-        // ДОБАВЛЕНИЕ И ИЗМЕНЕНИЕ (Add / Update)
-        // ==========================================================
+        // выполняет запрос и возвращает одно значение (например, count или last_insert_rowid)
+        private T Scalar<T>(string sql, params object[] args)
+        {
+            using (var conn = OpenConnection())
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = sql;
+                for (int i = 0; i < args.Length; i += 2)
+                    cmd.Parameters.AddWithValue(args[i].ToString(), args[i + 1]);
+                return (T)Convert.ChangeType(cmd.ExecuteScalar(), typeof(T));
+            }
+        }
 
+        // ЧТЕНИЕ 
+
+        // получает всех клиентов из базы
+        public List<Client> GetClients()
+        {
+            return Query("SELECT Id, FullName, Phone FROM Clients ORDER BY Id",
+                r => new Client
+                {
+                    Id = r.GetInt32(0),
+                    FullName = r.GetString(1),
+                    Phone = r.IsDBNull(2) ? "" : r.GetString(2)
+                });
+        }
+
+        // получает весь инвентарь из базы
+        public List<InventoryItem> GetItems()
+        {
+            return Query("SELECT Id, Name, PricePerHour, Status FROM InventoryItems ORDER BY Id",
+                r => new InventoryItem
+                {
+                    Id = r.GetInt32(0),
+                    Name = r.GetString(1),
+                    PricePerHour = (decimal)r.GetDouble(2),
+                    Status = (ItemStatus)r.GetInt32(3)
+                });
+        }
+
+        // получает только доступный инвентарь (не выданный в аренду)
+        public List<InventoryItem> GetAvailableItems()
+        {
+            return Query("SELECT Id, Name, PricePerHour, Status FROM InventoryItems WHERE Status=@s ORDER BY Id",
+                r => new InventoryItem
+                {
+                    Id = r.GetInt32(0),
+                    Name = r.GetString(1),
+                    PricePerHour = (decimal)r.GetDouble(2),
+                    Status = (ItemStatus)r.GetInt32(3)
+                },
+                "@s", (int)ItemStatus.Available);
+        }
+
+        // получает все аренды (сразу подтягивает данные клиента и предмета через join)
+        public List<Rental> GetRentals()
+        {
+            return Query(@"
+                SELECT r.Id, r.Start, r.[End], r.Cost, r.Status,
+                       c.Id, c.FullName, c.Phone,
+                       i.Id, i.Name, i.PricePerHour, i.Status
+                FROM Rentals r
+                JOIN Clients c ON c.Id = r.ClientId
+                JOIN InventoryItems i ON i.Id = r.ItemId
+                ORDER BY r.Id DESC",
+                r => new Rental
+                {
+                    Id = r.GetInt32(0),
+                    Start = DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                    End = DateTime.Parse(r.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                    Cost = (decimal)r.GetDouble(3),
+                    Status = (RentalStatus)r.GetInt32(4),
+                    Client = new Client { Id = r.GetInt32(5), FullName = r.GetString(6), Phone = r.IsDBNull(7) ? "" : r.GetString(7) },
+                    Item = new InventoryItem { Id = r.GetInt32(8), Name = r.GetString(9), PricePerHour = (decimal)r.GetDouble(10), Status = (ItemStatus)r.GetInt32(11) }
+                });
+        }
+
+
+        // добавляет нового клиента и возвращает его id
         public int AddClient(string fullName, string phone)
         {
             if (string.IsNullOrWhiteSpace(fullName)) throw new ArgumentException("ФИО не может быть пустым.");
-
-            using (var conn = OpenConnection())
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "INSERT INTO Clients(FullName, Phone) VALUES(@n, @p); SELECT last_insert_rowid();";
-                cmd.Parameters.AddWithValue("@n", fullName.Trim());
-                cmd.Parameters.AddWithValue("@p", (phone ?? "").Trim());
-                var id = Convert.ToInt32(cmd.ExecuteScalar());
-                Changed?.Invoke(this, EventArgs.Empty); // Сообщаем программе, что данные изменились
-                return id;
-            }
+            int id = Scalar<int>("INSERT INTO Clients(FullName, Phone) VALUES(@n, @p); SELECT last_insert_rowid();",
+                "@n", fullName.Trim(), "@p", (phone ?? "").Trim());
+            Changed?.Invoke(this, EventArgs.Empty); // оповещаем вьюмодели
+            return id;
         }
 
+        // добавляет новый предмет инвентаря и возвращает его id
         public int AddItem(string name, decimal pricePerHour)
         {
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Название не может быть пустым.");
             if (pricePerHour < 0) throw new ArgumentException("Цена не может быть отрицательной.");
-
-            using (var conn = OpenConnection())
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "INSERT INTO InventoryItems(Name, PricePerHour, Status) VALUES(@n, @p, @s); SELECT last_insert_rowid();";
-                cmd.Parameters.AddWithValue("@n", name.Trim());
-                cmd.Parameters.AddWithValue("@p", (double)pricePerHour);
-                cmd.Parameters.AddWithValue("@s", (int)ItemStatus.Available);
-                var id = Convert.ToInt32(cmd.ExecuteScalar());
-                Changed?.Invoke(this, EventArgs.Empty);
-                return id;
-            }
+            int id = Scalar<int>("INSERT INTO InventoryItems(Name, PricePerHour, Status) VALUES(@n, @p, @s); SELECT last_insert_rowid();",
+                "@n", name.Trim(), "@p", (double)pricePerHour, "@s", (int)ItemStatus.Available);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return id;
         }
 
+        // обновляет название и цену предмета
+        public void UpdateItem(int id, string name, decimal pricePerHour)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Название не может быть пустым.");
+            if (pricePerHour < 0) throw new ArgumentException("Цена не может быть отрицательной.");
+            Exec("UPDATE InventoryItems SET Name=@n, PricePerHour=@p WHERE Id=@id",
+                "@n", name.Trim(), "@p", (double)pricePerHour, "@id", id);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        // удаляет предмет, но только если он не в аренде
+        public void DeleteItem(int id)
+        {
+            int active = Scalar<int>("SELECT COUNT(*) FROM Rentals WHERE ItemId=@id AND Status=0", "@id", id);
+            if (active > 0) throw new InvalidOperationException("Нельзя удалить инвентарь, так как он сейчас находится в аренде.");
+            Exec("DELETE FROM InventoryItems WHERE Id=@id", "@id", id);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        // оформляет новую аренду и меняет статус предмета на "выдан" (все в одной транзакции)
         public string AddRental(Client client, InventoryItem item, DateTime start, DateTime end, decimal cost)
         {
             if (item == null || client == null) return "Не выбран клиент или инвентарь.";
@@ -202,7 +239,7 @@ namespace SportRental.Services
             using (var conn = OpenConnection())
             using (var tx = conn.BeginTransaction())
             {
-                // 1. Проверяем, не выдан ли уже предмет
+                // проверяем, что предмет все еще доступен
                 using (var check = conn.CreateCommand())
                 {
                     check.CommandText = "SELECT Status FROM InventoryItems WHERE Id=@id";
@@ -212,7 +249,7 @@ namespace SportRental.Services
                     if (Convert.ToInt32(obj) != (int)ItemStatus.Available) return "Этот инвентарь уже выдан.";
                 }
 
-                // 2. Записываем аренду
+                // записываем саму аренду
                 using (var cmd = conn.CreateCommand())
                 {
                     cmd.CommandText = "INSERT INTO Rentals(ClientId, ItemId, Start, [End], Cost, Status) VALUES(@c, @i, @s, @e, @cost, @st)";
@@ -225,7 +262,7 @@ namespace SportRental.Services
                     cmd.ExecuteNonQuery();
                 }
 
-                // 3. Меняем статус предмета на "Выдан"
+                // меняем статус предмета
                 using (var cmd = conn.CreateCommand())
                 {
                     cmd.CommandText = "UPDATE InventoryItems SET Status=@s WHERE Id=@id";
@@ -234,13 +271,14 @@ namespace SportRental.Services
                     cmd.ExecuteNonQuery();
                 }
 
-                tx.Commit(); // Фиксируем изменения
+                tx.Commit();
             }
 
             Changed?.Invoke(this, EventArgs.Empty);
-            return null;
+            return null; // null означает успех, иначе вернется текст ошибки
         }
 
+        // завершает аренду и возвращает предмет обратно в доступные
         public void CompleteRental(Rental rental)
         {
             if (rental == null) return;
@@ -248,7 +286,7 @@ namespace SportRental.Services
             using (var conn = OpenConnection())
             using (var tx = conn.BeginTransaction())
             {
-                // 1. Закрываем аренду
+                // ставим аренде статус "завершена"
                 using (var cmd = conn.CreateCommand())
                 {
                     cmd.CommandText = "UPDATE Rentals SET Status=@s WHERE Id=@id";
@@ -257,7 +295,7 @@ namespace SportRental.Services
                     cmd.ExecuteNonQuery();
                 }
 
-                // 2. Возвращаем предмет (делаем его "Доступным")
+                // делаем предмет снова доступным
                 using (var cmd = conn.CreateCommand())
                 {
                     cmd.CommandText = "UPDATE InventoryItems SET Status=@s WHERE Id=@id";
@@ -267,77 +305,6 @@ namespace SportRental.Services
                 }
 
                 tx.Commit();
-            }
-
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        // ==========================================================
-        // ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ (Маппинг)
-        // ==========================================================
-
-        // Превращает строку из БД в объект Client
-        private Client MapClient(SQLiteDataReader r)
-        {
-            return new Client
-            {
-                Id = r.GetInt32(0),
-                FullName = r.GetString(1),
-                Phone = r.IsDBNull(2) ? "" : r.GetString(2)
-            };
-        }
-
-        // Превращает строку из БД в объект InventoryItem
-        private InventoryItem MapItem(SQLiteDataReader r)
-        {
-            return new InventoryItem
-            {
-                Id = r.GetInt32(0),
-                Name = r.GetString(1),
-                PricePerHour = (decimal)r.GetDouble(2),
-                Status = (ItemStatus)r.GetInt32(3)
-            };
-        }
-        public void UpdateItem(int id, string name, decimal pricePerHour)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException("Название не может быть пустым.");
-            if (pricePerHour < 0)
-                throw new ArgumentException("Цена не может быть отрицательной.");
-
-            using (var conn = OpenConnection())
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "UPDATE InventoryItems SET Name=@n, PricePerHour=@p WHERE Id=@id";
-                cmd.Parameters.AddWithValue("@n", name.Trim());
-                cmd.Parameters.AddWithValue("@p", (double)pricePerHour);
-                cmd.Parameters.AddWithValue("@id", id);
-                cmd.ExecuteNonQuery();
-            }
-
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-
-        public void DeleteItem(int id)
-        {
-            using (var conn = OpenConnection())
-            {
-                // Проверяем, есть ли активные аренды этого инвентаря
-                using (var check = conn.CreateCommand())
-                {
-                    check.CommandText = "SELECT COUNT(*) FROM Rentals WHERE ItemId=@id AND Status=0"; // 0 = Active
-                    check.Parameters.AddWithValue("@id", id);
-                    long activeRentals = (long)check.ExecuteScalar();
-                    if (activeRentals > 0)
-                        throw new InvalidOperationException("Нельзя удалить инвентарь, так как он сейчас находится в аренде.");
-                }
-
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = "DELETE FROM InventoryItems WHERE Id=@id";
-                    cmd.Parameters.AddWithValue("@id", id);
-                    cmd.ExecuteNonQuery();
-                }
             }
 
             Changed?.Invoke(this, EventArgs.Empty);
